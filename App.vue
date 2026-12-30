@@ -140,13 +140,14 @@ const logEl = ref<HTMLOListElement | null>(null)
 const sayInputEl = ref<HTMLInputElement | null>(null)
 
 let cursor = 0
+let pollEpoch = 0
 let pollAbort: AbortController | null = null
 let clockTimer: ReturnType<typeof setInterval> | null = null
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 let follow = true
 let lastScrollTop = 0
 let lastTurnKey = ''
-let activeTheme = ref<'night' | 'day' | 'felt'>('night')
+const activeTheme = ref<'night' | 'day' | 'felt'>('night')
 
 const cleanCode = computed(() => roomCodeInput.value.trim().toUpperCase())
 const canSubmitHome = computed(() => {
@@ -234,6 +235,7 @@ function updateBrowserUrl(roomCode: string | null) {
 }
 
 function showHome(message = '') {
+  pollEpoch++
   pollAbort?.abort()
   pollAbort = null
   session.value = null
@@ -289,6 +291,7 @@ async function onEnterSubmit() {
 }
 
 function enterRoom(room: string, token: string) {
+  const epoch = ++pollEpoch
   pollAbort?.abort()
   const mine = { room: room.toUpperCase(), token }
   session.value = mine
@@ -300,7 +303,7 @@ function enterRoom(room: string, token: string) {
   follow = true
   gameError.value = ''
   fetchAgentGuide(mine.room)
-  void pollLoop(mine)
+  void pollLoop(mine, epoch)
 }
 
 function stickLog() {
@@ -316,9 +319,9 @@ function onLogScroll() {
   lastScrollTop = l.scrollTop
 }
 
-async function pollLoop(mine: { room: string; token: string }) {
+async function pollLoop(mine: { room: string; token: string }, epoch: number) {
   let fails = 0
-  while (session.value === mine) {
+  while (pollEpoch === epoch && session.value) {
     const ac = new AbortController()
     pollAbort = ac
     const timeout = setTimeout(() => ac.abort(), 40_000)
@@ -329,7 +332,7 @@ async function pollLoop(mine: { room: string; token: string }) {
         { signal: ac.signal },
       )
       clearTimeout(timeout)
-      if (session.value !== mine) return
+      if (pollEpoch !== epoch) return
       if (fails) gameError.value = ''
       fails = 0
       cursor = r.cursor
@@ -344,7 +347,7 @@ async function pollLoop(mine: { room: string; token: string }) {
       tickClock()
     } catch (err: any) {
       clearTimeout(timeout)
-      if (session.value !== mine) return
+      if (pollEpoch !== epoch) return
       if (err?.status === 401 || err?.status === 404) {
         forget(err.message)
         return
@@ -539,6 +542,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  pollEpoch++
   pollAbort?.abort()
   if (clockTimer) clearInterval(clockTimer)
   if (copyTimer) clearTimeout(copyTimer)
@@ -847,8 +851,8 @@ onBeforeUnmount(() => {
   --radius: 8px;
   font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
   line-height: 1.6;
-  height: 100%;
-  min-height: calc(100dvh - 56px);
+  height: calc(100dvh - 72px);
+  min-height: 480px;
   background: var(--ground);
   color: var(--ink);
   transition: background-color .8s, color .8s;
