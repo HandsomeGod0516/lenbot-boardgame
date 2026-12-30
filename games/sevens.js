@@ -37,7 +37,7 @@ export class Sevens extends Game {
   static info = {
     id: 'sevens', name: '排七', minPlayers: MIN, maxPlayers: MAX,
     phases: { play: '出牌' },
-    settings: { maxPlayers: ['人數上限', MIN, MAX, MAX], turnSec: ['每次出牌秒數', 5, 180, 45] },
+    settings: { maxPlayers: ['人數上限', MIN, MAX, MAX], turnSec: ['每次出牌秒數', 5, 180, 60] },
     rules,
   };
 

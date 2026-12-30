@@ -1063,8 +1063,9 @@ onBeforeUnmount(() => {
 .bg-root {
   --radius: 8px;
   font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
-  line-height: 1.6;
-  height: calc(100dvh - 72px);
+  line-height: 1.5;
+  height: 100%;
+  flex: 1 1 auto;
   min-height: 0;
   background: var(--ground);
   color: var(--ink);
@@ -1150,7 +1151,7 @@ onBeforeUnmount(() => {
 .code-input { text-transform: uppercase; }
 .code-input::placeholder { text-transform: none; }
 
-.bg-game { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.bg-game { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .bg-header { background: var(--sky); border-bottom: 1px solid var(--line); transition: background-color .8s; flex-shrink: 0; }
 .bar, .village, .me-box, .lobby-box, .board-box, .log-box, .bg-footer {
   width: 100%;
@@ -1269,49 +1270,66 @@ onBeforeUnmount(() => {
 .hand-box {
   display: flex;
   flex-wrap: wrap;
-  gap: .35rem;
-  max-height: 28dvh;
+  gap: .3rem;
+  max-height: 22dvh;
   overflow-y: auto;
-  padding-top: 6px;
+  padding-top: 5px;
 }
-.hand-box .card { min-width: 44px; padding: .3rem .25rem; }
-.hand-box .card.usable { box-shadow: 0 0 0 3px var(--lit); }
-.hand-box .card.picked { transform: translateY(-5px); background: var(--lit); }
-.actions-box { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-.say-form { display: flex; gap: .5rem; }
+.hand-box .card { min-width: 38px; min-height: 36px; padding: .2rem .25rem; font-size: .9rem; }
+.hand-box .card.usable { box-shadow: 0 0 0 2.5px var(--lit); }
+.hand-box .card.picked { transform: translateY(-4px); background: var(--lit); }
+.actions-box { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.say-form { display: flex; gap: .45rem; }
 .say-form input { flex: 1; min-width: 0; }
 
-/* 手機版緊湊排版：確保牌桌、手牌與按鈕永遠完整可見不裁切 */
+/* 手機版緊湊單屏排版：不需上下拉就能同時看牌桌、手牌與多行訊息 */
 @media (max-width: 767px) {
-  .bg-root { height: calc(100dvh - 56px); border-radius: 6px; }
-  .bar, .village, .me-box, .lobby-box, .board-box, .log-box, .bg-footer { padding-inline: .6rem; }
-  .bar { gap: .45rem; padding-top: .25rem; }
-  .phase, .clock { font-size: 1rem; }
-  .bg-root button, .bg-root input { min-height: 36px; padding: .35rem .6rem; font-size: .9rem; }
+  .bg-root { border-radius: 6px; line-height: 1.35; }
+  .bar, .village, .me-box, .lobby-box, .board-box, .log-box, .bg-footer { padding-inline: .5rem; }
+  .bar { gap: .4rem; padding-top: .2rem; }
+  .phase, .clock { font-size: .95rem; }
+  .bg-root button, .bg-root input { min-height: 32px; padding: .22rem .5rem; font-size: .84rem; }
+  .bg-root button.link { padding: .15rem .3rem; min-height: 28px; }
   .village {
     display: flex;
     flex-wrap: nowrap;
     overflow-x: auto;
-    gap: .3rem;
-    padding-block: .25rem .35rem;
+    gap: .2rem;
+    padding-block: .15rem .2rem;
     -webkit-overflow-scrolling: touch;
   }
-  .house { flex: 0 0 auto; width: 58px; font-size: .72rem; padding: .15rem .05rem; }
-  .house svg { width: 28px; height: 28px; }
-  .me-box { padding-block: .25rem; font-size: .85rem; }
-  .board-box { gap: 2px; padding-block: .2rem .35rem; }
-  .suit { grid-template-columns: 1.05rem repeat(13, minmax(0, 1fr)); gap: 2px; }
-  .suit .icon { font-size: .9rem; }
-  .suit .card { font-size: .68rem; line-height: 1.35rem; border-radius: 3px; }
-  .log-box { min-height: 3rem; font-size: .88rem; padding-block: .3rem; }
+  .house { flex: 0 0 auto; width: 52px; font-size: .68rem; line-height: 1.15; padding: 2px 1px; }
+  .house svg { width: 20px; height: 20px; }
+  .house .tag { font-size: .62rem; }
+  .me-box { padding-block: .18rem; font-size: .78rem; }
+  .me-box b { font-size: .84rem; }
+  .lobby-box { padding-block: .3rem; }
+  .games-bar { margin-bottom: .3rem; }
+  .invite { gap: .35rem; font-size: .8rem; }
+  .room-code { font-size: 1.05rem; }
+  .board-box { gap: 1.5px; padding-block: .15rem .22rem; }
+  .suit { grid-template-columns: .95rem repeat(13, minmax(0, 1fr)); gap: 1.5px; }
+  .suit .icon { font-size: .78rem; }
+  .suit .card { font-size: .62rem; line-height: 1.15rem; border-radius: 2px; }
+  .log-box { flex: 1 1 auto; min-height: 5.5rem; font-size: .82rem; padding-block: .25rem; }
+  .log-box li { padding: .12rem 0; }
+  .bg-footer {
+    position: static;
+    gap: .3rem;
+    padding-block: .3rem calc(.3rem + env(safe-area-inset-bottom));
+  }
+  .hand-head { font-size: .7rem; }
   .hand-box {
     flex-wrap: nowrap;
     overflow-x: auto;
     max-height: none;
-    padding: 6px 2px 4px;
+    gap: .25rem;
+    padding: 4px 2px 2px;
     -webkit-overflow-scrolling: touch;
   }
-  .hand-box .card { flex: 0 0 auto; min-width: 40px; min-height: 40px; padding: .25rem .3rem; font-size: .88rem; }
+  .hand-box .card { flex: 0 0 auto; min-width: 32px; min-height: 32px; padding: .15rem .22rem; font-size: .78rem; }
+  .hand-box .card.usable { box-shadow: 0 0 0 2px var(--lit); }
+  .hand-box .card.picked { transform: translateY(-3px); }
 }
 
 .rules-backdrop {

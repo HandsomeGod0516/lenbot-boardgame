@@ -109,7 +109,8 @@ async function route(req, res) {
       room: room.code,
       token: p.token,
       seat: p.seat,
-      game: room.info.name,
+      game: room.gameId,
+      gameName: room.info.name,
       rules: room.rules(),
       ...(p.kind === 'agent' && { guide: agentGuide(req, room.code) }),
     });

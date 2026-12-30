@@ -99,15 +99,19 @@ dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--li
 dialog::backdrop { background: rgb(0 0 0 / .55); }
 dialog h2 { margin: 0; }
 @media (max-width: 767px) {
-  .bar, #village, #me, #lobby, #board, #log, footer { padding-inline: .6rem; }
-  button, input { min-height: 36px; padding: .35rem .6rem; font-size: .9rem; }
-  #village { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: .3rem; padding-block: .25rem .35rem; }
-  .house { flex: 0 0 auto; width: 58px; font-size: .72rem; }
-  .house svg { width: 28px; height: 28px; }
-  #board { gap: 2px; padding-block: .2rem .35rem; }
-  .suit { grid-template-columns: 1.05rem repeat(13, minmax(0, 1fr)); gap: 2px; }
-  .suit .card { font-size: .68rem; line-height: 1.35rem; }
-  #hand { flex-wrap: nowrap; overflow-x: auto; padding: 6px 2px 4px; }
-  #hand .card { flex: 0 0 auto; min-width: 40px; min-height: 40px; }
+  .bar, #village, #me, #lobby, #board, #log, footer { padding-inline: .5rem; }
+  button, input { min-height: 32px; padding: .22rem .5rem; font-size: .84rem; }
+  #village { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: .2rem; padding-block: .15rem .2rem; }
+  .house { flex: 0 0 auto; width: 52px; font-size: .68rem; line-height: 1.15; padding: 2px 1px; }
+  .house svg { width: 20px; height: 20px; }
+  #me { padding-block: .18rem; font-size: .78rem; }
+  #board { gap: 1.5px; padding-block: .15rem .22rem; }
+  .suit { grid-template-columns: .95rem repeat(13, minmax(0, 1fr)); gap: 1.5px; }
+  .suit .icon { font-size: .78rem; }
+  .suit .card { font-size: .62rem; line-height: 1.15rem; }
+  #log { min-height: 5.5rem; font-size: .82rem; padding-block: .25rem; }
+  footer { gap: .3rem; padding-block: .3rem calc(.3rem + env(safe-area-inset-bottom)); }
+  #hand { flex-wrap: nowrap; overflow-x: auto; gap: .25rem; padding: 4px 2px 2px; }
+  #hand .card { flex: 0 0 auto; min-width: 32px; min-height: 32px; padding: .15rem .22rem; font-size: .78rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
