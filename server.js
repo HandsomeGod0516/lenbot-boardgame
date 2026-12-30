@@ -102,7 +102,9 @@ async function route(req, res) {
   }
 
   const entered = (room, body) => {
-    const p = room.join(body.name, body.kind);
+    const p = body.takeoverSeat != null
+      ? room.takeover(body.takeoverSeat, body.name, { kind: body.kind })
+      : room.join(body.name, body.kind);
     return send(res, 201, {
       room: room.code,
       token: p.token,
@@ -119,9 +121,10 @@ async function route(req, res) {
     try { return entered(room, body); } catch (e) { store.deleteRoom(room.code); throw e; }
   }
 
-  const m = path.match(/^\/api\/rooms\/([A-Za-z0-9]{5})\/(join|poll|action)$/);
+  const m = path.match(/^\/api\/rooms\/([A-Za-z0-9]{5})\/(join|poll|action|seats)$/);
   if (!m) throw new GameError('找不到這個路徑', 404);
   const room = store.getRoom(m[1]);
+  if (m[2] === 'seats' && req.method === 'GET') return send(res, 200, room.publicSeats());
   if (m[2] === 'join' && req.method === 'POST') return entered(room, await readJson(req));
 
   const player = store.findPlayer(room, req.headers.authorization);

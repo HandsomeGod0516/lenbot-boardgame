@@ -173,6 +173,15 @@ export function createBoardgameStore({
     return player;
   }
 
+  function findRoomByUserId(userId) {
+    if (userId == null) return null;
+    for (const room of rooms.values()) {
+      const player = room.findByUserId(userId);
+      if (player) return { room, player };
+    }
+    return null;
+  }
+
   return {
     rooms,
     cleanup,
@@ -182,6 +191,7 @@ export function createBoardgameStore({
     getRoom,
     deleteRoom,
     findPlayer,
+    findRoomByUserId,
     listRules,
     renderAgentGuide,
   };

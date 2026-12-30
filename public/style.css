@@ -98,4 +98,16 @@ footer { padding-block: .6rem calc(.6rem + env(safe-area-inset-bottom)); display
 dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; max-width: 40rem; width: calc(100% - 2rem); max-height: 85dvh; }
 dialog::backdrop { background: rgb(0 0 0 / .55); }
 dialog h2 { margin: 0; }
+@media (max-width: 767px) {
+  .bar, #village, #me, #lobby, #board, #log, footer { padding-inline: .6rem; }
+  button, input { min-height: 36px; padding: .35rem .6rem; font-size: .9rem; }
+  #village { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: .3rem; padding-block: .25rem .35rem; }
+  .house { flex: 0 0 auto; width: 58px; font-size: .72rem; }
+  .house svg { width: 28px; height: 28px; }
+  #board { gap: 2px; padding-block: .2rem .35rem; }
+  .suit { grid-template-columns: 1.05rem repeat(13, minmax(0, 1fr)); gap: 2px; }
+  .suit .card { font-size: .68rem; line-height: 1.35rem; }
+  #hand { flex-wrap: nowrap; overflow-x: auto; padding: 6px 2px 4px; }
+  #hand .card { flex: 0 0 auto; min-width: 40px; min-height: 40px; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

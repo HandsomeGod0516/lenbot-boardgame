@@ -224,3 +224,46 @@ test('store 共用房間管理與 Agent 說明產生正確', () => {
   store.deleteRoom(r1.code);
   assert.equal(store.rooms.size, 0);
 });
+
+test('會員帳號身分綁定與離線座位接手（保留手牌與回合）', () => {
+  const store = createBoardgameStore();
+  const r = store.createRoom();
+  const p1 = r.join('小明', 'human', { userId: 101 });
+  const p1Again = r.join('換個名字', 'human', { userId: 101 });
+  assert.equal(p1Again, p1);
+  assert.equal(r.players.length, 1);
+  assert.equal(store.findRoomByUserId(101)?.player, p1);
+
+  const p2 = r.join('小華', 'human', { userId: 102 });
+  const p3 = r.join('小美', 'human');
+  r.act(p1, { type: 'game', game: 'sevens' });
+  r.act(p1, { type: 'start' });
+
+  // 在線玩家不可被接手
+  assert.throws(() => r.takeover(p2.seat, '路人'), /目前在線上/);
+
+  // p2 暫離座位 → 立刻顯示離線且可被接手，原手牌完整保留
+  const origHand = [...r.game.hands.get(p2)];
+  const oldToken = p2.token;
+  r.act(p2, { type: 'detach' });
+  assert.equal(r.online(p2), false);
+
+  const taken = r.takeover(p2.seat, '救火隊', { userId: 205 });
+  assert.equal(taken, p2);
+  assert.notEqual(taken.token, oldToken);
+  assert.equal(taken.name, '救火隊');
+  assert.equal(taken.userId, 205);
+  assert.deepEqual(r.game.hands.get(taken), origHand);
+
+  // 觀戰者也能在房內接手離線座位
+  const spec = r.join('觀戰者');
+  r.act(p3, { type: 'detach' });
+  const specActions = r.actionsFor(spec);
+  assert.ok(specActions.some(a => a.type === 'takeover' && a.targets.includes(p3.seat)));
+  const specToken = spec.token;
+  r.act(spec, { type: 'takeover', target: p3.seat });
+  assert.equal(p3.token, specToken);
+  assert.equal(p3.name, '觀戰者');
+  assert.equal(r.players.includes(spec), false);
+  store.deleteRoom(r.code);
+});

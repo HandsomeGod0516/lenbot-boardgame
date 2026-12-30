@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 interface AuthUser {
   id: number
@@ -123,6 +123,26 @@ const entering = ref(false)
 const agentGuideText = ref('')
 const copyLabel = ref('複製邀請連結')
 
+interface PublicSeat {
+  seat: number
+  name: string
+  online: boolean
+  isHost: boolean
+  inGame: boolean
+  isMe: boolean
+}
+interface PublicRoomInfo {
+  room: string
+  gameName: string
+  phase: string
+  inGame: boolean
+  maxPlayers: number
+  players: PublicSeat[]
+}
+const roomSeats = ref<PublicRoomInfo | null>(null)
+const myActiveRoom = ref<{ room: string; token: string; seat: number; gameName: string } | null>(null)
+let seatsTimer: ReturnType<typeof setInterval> | null = null
+
 const session = ref<{ room: string; token: string } | null>(null)
 const state = ref<GameState | null>(null)
 const events = ref<GameEventItem[]>([])
@@ -211,6 +231,48 @@ async function fetchAgentGuide(roomCode?: string) {
   } catch { /* 非關鍵 */ }
 }
 
+async function fetchRoomSeats(code: string) {
+  const clean = code.trim().toUpperCase()
+  if (!/^[A-Z0-9]{5}$/.test(clean)) { roomSeats.value = null; return }
+  try {
+    const res = await fetch(`${props.apiBase}/rooms/${encodeURIComponent(clean)}/seats`, { credentials: 'same-origin' })
+    if (res.ok) roomSeats.value = await res.json() as PublicRoomInfo
+    else roomSeats.value = null
+  } catch {
+    roomSeats.value = null
+  }
+}
+
+async function fetchMyActiveRoom() {
+  if (!isMember.value) { myActiveRoom.value = null; return null }
+  try {
+    const res = await fetch(`${props.apiBase}/my-room`, { credentials: 'same-origin' })
+    if (res.ok) {
+      const data = await res.json() as { room: string | null; token?: string; seat?: number; gameName?: string }
+      myActiveRoom.value = data?.room && data.token
+        ? { room: data.room, token: data.token, seat: data.seat || 1, gameName: data.gameName || '桌遊' }
+        : null
+      return myActiveRoom.value
+    }
+  } catch { /* ignore */ }
+  myActiveRoom.value = null
+  return null
+}
+
+const offlineSeats = computed(() =>
+  (roomSeats.value?.players || []).filter(p => !p.online && p.inGame),
+)
+
+watch(cleanCode, (code) => {
+  if (session.value) return
+  if (/^[A-Z0-9]{5}$/.test(code)) {
+    void fetchRoomSeats(code)
+    void fetchAgentGuide(code)
+  } else {
+    roomSeats.value = null
+  }
+})
+
 function readInitialRoomCode(): string {
   if (props.initialRoomCode) return props.initialRoomCode.trim().toUpperCase()
   const params = new URLSearchParams(window.location.search)
@@ -260,31 +322,42 @@ function forget(message: string) {
   showHome(message)
 }
 
-async function onEnterSubmit() {
+async function onEnterSubmit(takeoverSeat?: number) {
   homeError.value = ''
   const name = playerName.value.trim()
   const code = cleanCode.value
-  if (!name) { homeError.value = '請輸入你的名字'; return }
+  if (!name && takeoverSeat == null) { homeError.value = '請輸入你的名字'; return }
   if (!code && props.memberOnlyCreate && !isMember.value) {
     homeError.value = '建立新房間僅限會員，請先登入或輸入房號加入遊戲'
     return
   }
-  const saved = code && typeof localStorage !== 'undefined' ? localStorage.getItem(storeKey(code)) : null
-  if (saved) {
-    enterRoom(code, saved)
-    return
+  if (takeoverSeat == null) {
+    // 若登入會員原本就在這個房間內，優先拿伺服器上的既有座位，不開新身分
+    if (myActiveRoom.value && code && myActiveRoom.value.room === code) {
+      enterRoom(myActiveRoom.value.room, myActiveRoom.value.token)
+      return
+    }
+    const saved = code && typeof localStorage !== 'undefined' ? localStorage.getItem(storeKey(code)) : null
+    if (saved) {
+      enterRoom(code, saved)
+      return
+    }
   }
   entering.value = true
   try {
     const path = code ? `/rooms/${encodeURIComponent(code)}/join` : '/rooms'
-    const r = await api<{ room: string; token: string }>(path, { body: { name } })
+    const body: Record<string, unknown> = { name }
+    if (takeoverSeat != null) body.takeoverSeat = takeoverSeat
+    const r = await api<{ room: string; token: string }>(path, { body })
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('boardgame:name', name)
+      if (name) localStorage.setItem('boardgame:name', name)
       localStorage.setItem(storeKey(r.room), r.token)
+      localStorage.setItem('boardgame:lastRoom', r.room)
     }
     enterRoom(r.room, r.token)
   } catch (err: any) {
     homeError.value = err?.message || '進入失敗'
+    if (code) void fetchRoomSeats(code)
   } finally {
     entering.value = false
   }
@@ -416,12 +489,29 @@ function onSayKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault()
 }
 
-function onLeaveClick() {
+async function onLeaveClick() {
   if (state.value?.actions.some(a => a.type === 'leave')) {
-    if (window.confirm('確定離開房間？')) void act({ type: 'leave' })
-  } else if (window.confirm('遊戲進行中，離開後你的行動會視為棄權。用同一個連結可以回來。')) {
+    if (window.confirm('確定離開房間？')) {
+      if (typeof localStorage !== 'undefined' && session.value?.room) {
+        localStorage.removeItem(storeKey(session.value.room))
+        if (localStorage.getItem('boardgame:lastRoom') === session.value.room) {
+          localStorage.removeItem('boardgame:lastRoom')
+        }
+      }
+      await act({ type: 'leave' })
+      myActiveRoom.value = null
+    }
+  } else if (window.confirm('遊戲進行中，暫離座位後你會立刻顯示離線，其他玩家可接手你的座位；你也可以隨時回來。')) {
+    const currentRoom = session.value?.room
+    pollEpoch++
+    pollAbort?.abort()
+    await act({ type: 'detach' })
     updateBrowserUrl(null)
     showHome()
+    if (currentRoom) {
+      roomCodeInput.value = currentRoom
+      void fetchRoomSeats(currentRoom)
+    }
   }
 }
 
@@ -499,7 +589,7 @@ function suitCardClass(suit: string, rankIndex: number): string {
 const visibleActions = computed(() => {
   if (!state.value) return []
   return state.value.actions.filter(a => {
-    if (['say', 'leave', 'settings', 'game'].includes(a.type)) return false
+    if (['say', 'leave', 'detach', 'settings', 'game'].includes(a.type)) return false
     if (a.type === 'kick' && !target.value) return false
     return true
   })
@@ -507,6 +597,11 @@ const visibleActions = computed(() => {
 
 onMounted(async () => {
   clockTimer = setInterval(tickClock, 500)
+  // 大廳停留時每 5 秒刷新一次房間座位狀態（方便看到剛離線可接手的座位）
+  seatsTimer = setInterval(() => {
+    if (!session.value && /^[A-Z0-9]{5}$/.test(cleanCode.value)) void fetchRoomSeats(cleanCode.value)
+  }, 5000)
+
   // 檢查是否為網站登入會員（未登入也不報錯，允許訪客用邀請連結加入）
   try {
     const res = await fetch('/api/auth/me', { credentials: 'same-origin' })
@@ -532,10 +627,36 @@ onMounted(async () => {
   roomCodeInput.value = initCode
   void fetchAgentGuide(initCode || undefined)
 
+  // 登入會員：直接向後端查這個帳號目前是否已經在某個房間（跨分頁／換頁面／跨裝置自動回到原座位）
+  const active = await fetchMyActiveRoom()
   if (initCode) {
+    if (active && active.room === initCode) {
+      localStorage.setItem(storeKey(active.room), active.token)
+      enterRoom(active.room, active.token)
+      return
+    }
     const saved = localStorage.getItem(storeKey(initCode))
     if (saved) {
       enterRoom(initCode, saved)
+      return
+    }
+    void fetchRoomSeats(initCode)
+    return
+  }
+
+  // 沒指定房號時（例如從其他頁面切回 /projects/boardgame 或從 Gather 打開遊戲機）：
+  // 1) 登入會員若已在進行中的房間 → 自動回到原座位
+  if (active) {
+    localStorage.setItem(storeKey(active.room), active.token)
+    enterRoom(active.room, active.token)
+    return
+  }
+  // 2) 訪客同裝置切頁回來 → 若有上次房號 token 也自動嘗試復原
+  const lastRoom = localStorage.getItem('boardgame:lastRoom')
+  if (lastRoom) {
+    const saved = localStorage.getItem(storeKey(lastRoom))
+    if (saved) {
+      enterRoom(lastRoom, saved)
       return
     }
   }
@@ -545,6 +666,7 @@ onBeforeUnmount(() => {
   pollEpoch++
   pollAbort?.abort()
   if (clockTimer) clearInterval(clockTimer)
+  if (seatsTimer) clearInterval(seatsTimer)
   if (copyTimer) clearTimeout(copyTimer)
 })
 </script>
@@ -562,7 +684,7 @@ onBeforeUnmount(() => {
         <a :href="loginHref">登入會員開房</a>。
       </div>
 
-      <form class="enter-form" @submit.prevent="onEnterSubmit">
+      <form class="enter-form" @submit.prevent="onEnterSubmit()">
         <label>
           你的名字
           <input v-model="playerName" maxlength="12" autocomplete="nickname" required placeholder="最多 12 字">
@@ -583,6 +705,25 @@ onBeforeUnmount(() => {
         </button>
         <p v-if="homeError" class="error" role="alert">{{ homeError }}</p>
       </form>
+
+      <!-- 離線座位接手區塊（當輸入的房號有玩家斷線／暫離時顯示） -->
+      <section v-if="offlineSeats.length" class="takeover-box">
+        <p class="takeover-title">
+          房間 <b>{{ roomSeats?.room }}</b>（{{ roomSeats?.gameName }}）有玩家離線，可直接接手繼續玩：
+        </p>
+        <div class="takeover-list">
+          <button
+            v-for="s in offlineSeats"
+            :key="s.seat"
+            type="button"
+            class="takeover-btn"
+            :disabled="entering"
+            @click="onEnterSubmit(s.seat)"
+          >
+            接手 {{ s.seat }} 號「{{ s.name }}」（離線）
+          </button>
+        </div>
+      </section>
 
       <button type="button" class="link" @click="openRules">看規則</button>
       <details v-if="agentGuideText" class="agent-guide">
@@ -742,23 +883,26 @@ onBeforeUnmount(() => {
       <footer class="bg-footer">
         <p v-if="gameError" class="error" role="alert">{{ gameError }}</p>
 
-        <div v-if="state?.table && state.you.hand?.length" class="hand-box" role="group" aria-label="你的手牌">
-          <button
-            v-for="c in state.you.hand"
-            :key="c"
-            type="button"
-            class="card"
-            :class="{
-              red: c[0] === 'H' || c[0] === 'D',
-              usable: usableCards.includes(c),
-              picked: selectedCard === c,
-            }"
-            :disabled="!usableCards.includes(c)"
-            :aria-pressed="selectedCard === c"
-            @click="selectedCard = selectedCard === c ? null : c"
-          >
-            {{ cardText(c) }}
-          </button>
+        <div v-if="state?.table && state.you.hand?.length" class="hand-wrap">
+          <div class="hand-head">你的手牌（{{ state.you.hand.length }} 張）</div>
+          <div class="hand-box" role="group" aria-label="你的手牌">
+            <button
+              v-for="c in state.you.hand"
+              :key="c"
+              type="button"
+              class="card"
+              :class="{
+                red: c[0] === 'H' || c[0] === 'D',
+                usable: usableCards.includes(c),
+                picked: selectedCard === c,
+              }"
+              :disabled="!usableCards.includes(c)"
+              :aria-pressed="selectedCard === c"
+              @click="selectedCard = selectedCard === c ? null : c"
+            >
+              {{ cardText(c) }}
+            </button>
+          </div>
         </div>
 
         <div v-if="state" class="actions-box">
@@ -852,7 +996,7 @@ onBeforeUnmount(() => {
   font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
   line-height: 1.6;
   height: calc(100dvh - 72px);
-  min-height: 480px;
+  min-height: 0;
   background: var(--ground);
   color: var(--ink);
   transition: background-color .8s, color .8s;
@@ -936,7 +1080,7 @@ onBeforeUnmount(() => {
 .code-input { text-transform: uppercase; }
 .code-input::placeholder { text-transform: none; }
 
-.bg-game { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.bg-game { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .bg-header { background: var(--sky); border-bottom: 1px solid var(--line); transition: background-color .8s; flex-shrink: 0; }
 .bar, .village, .me-box, .lobby-box, .board-box, .log-box, .bg-footer {
   width: 100%;
@@ -1022,20 +1166,83 @@ onBeforeUnmount(() => {
 
 .agent-guide { margin-top: .5rem; color: var(--soft); overflow-wrap: anywhere; }
 
+.takeover-box {
+  background: var(--panel);
+  border: 1px solid var(--lit);
+  border-radius: var(--radius);
+  padding: .75rem .9rem;
+  margin-bottom: 1rem;
+}
+.takeover-title { margin: 0 0 .55rem; font-size: .9rem; color: var(--ink); }
+.takeover-list { display: flex; flex-wrap: wrap; gap: .5rem; }
+.takeover-btn {
+  background: var(--lit) !important;
+  border-color: var(--lit) !important;
+  color: var(--on-lit) !important;
+  font-weight: 700;
+  font-size: .9rem;
+}
+
 .bg-footer {
   flex-shrink: 0;
-  padding-block: .6rem calc(.6rem + env(safe-area-inset-bottom));
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background: var(--ground);
+  padding-block: .5rem calc(.5rem + env(safe-area-inset-bottom));
   display: grid;
-  gap: .5rem;
+  gap: .45rem;
   border-top: 1px solid var(--line);
 }
-.hand-box { display: flex; flex-wrap: wrap; gap: .35rem; }
+.hand-wrap { display: grid; gap: .25rem; }
+.hand-head { font-size: .78rem; color: var(--soft); }
+.hand-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  max-height: 28dvh;
+  overflow-y: auto;
+  padding-top: 6px;
+}
 .hand-box .card { min-width: 44px; padding: .3rem .25rem; }
 .hand-box .card.usable { box-shadow: 0 0 0 3px var(--lit); }
 .hand-box .card.picked { transform: translateY(-5px); background: var(--lit); }
 .actions-box { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .say-form { display: flex; gap: .5rem; }
 .say-form input { flex: 1; min-width: 0; }
+
+/* 手機版緊湊排版：確保牌桌、手牌與按鈕永遠完整可見不裁切 */
+@media (max-width: 767px) {
+  .bg-root { height: calc(100dvh - 56px); border-radius: 6px; }
+  .bar, .village, .me-box, .lobby-box, .board-box, .log-box, .bg-footer { padding-inline: .6rem; }
+  .bar { gap: .45rem; padding-top: .25rem; }
+  .phase, .clock { font-size: 1rem; }
+  .bg-root button, .bg-root input { min-height: 36px; padding: .35rem .6rem; font-size: .9rem; }
+  .village {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: .3rem;
+    padding-block: .25rem .35rem;
+    -webkit-overflow-scrolling: touch;
+  }
+  .house { flex: 0 0 auto; width: 58px; font-size: .72rem; padding: .15rem .05rem; }
+  .house svg { width: 28px; height: 28px; }
+  .me-box { padding-block: .25rem; font-size: .85rem; }
+  .board-box { gap: 2px; padding-block: .2rem .35rem; }
+  .suit { grid-template-columns: 1.05rem repeat(13, minmax(0, 1fr)); gap: 2px; }
+  .suit .icon { font-size: .9rem; }
+  .suit .card { font-size: .68rem; line-height: 1.35rem; border-radius: 3px; }
+  .log-box { min-height: 3rem; font-size: .88rem; padding-block: .3rem; }
+  .hand-box {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-height: none;
+    padding: 6px 2px 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .hand-box .card { flex: 0 0 auto; min-width: 40px; min-height: 40px; padding: .25rem .3rem; font-size: .88rem; }
+}
 
 .rules-backdrop {
   position: fixed;
