@@ -7,7 +7,7 @@ import { Sevens } from './games/sevens.js';
 export const GAMES = Object.fromEntries([Werewolf, Sevens].map(G => [G.info.id, G]));
 
 const INBOX_MAX = 2000;
-const ONLINE_MS = 12_000;
+const ONLINE_MS = 35_000;
 const TEXT_MAX = 500;
 
 export class Room {
@@ -23,6 +23,9 @@ export class Room {
     this.deadline = null;
     this.timer = null;
     this.touched = Date.now();
+    this.closed = false;
+    this.allOfflineSince = null;
+    this.onClose = null;
   }
 
   get info() { return GAMES[this.gameId].info; }
@@ -155,11 +158,29 @@ export class Room {
   }
 
   remove(p, text) {
+    const wasHost = this.host === p;
     this.players = this.players.filter(x => x !== p);
     if (this.phase === 'lobby') this.reseat();
-    if (this.host === p) this.host = this.players.find(x => x.kind === 'human') || this.players[0] || null;
+    if (wasHost) {
+      this.host = this.players.find(x => x.kind === 'human' && this.online(x))
+        || this.players.find(x => x.kind === 'human')
+        || this.players[0]
+        || null;
+    }
     this.wake(p);
+    if (!this.players.length || (!this.inGame && !this.players.some(x => this.online(x)))) {
+      this.close();
+      return;
+    }
     this.announce(text);
+  }
+
+  close(by = null) {
+    if (this.closed) return;
+    this.closed = true;
+    if (by) this.announce(`房主 ${by.name} 關閉了房間`);
+    this.dispose();
+    this.onClose?.();
   }
 
   reseat() { this.players.forEach((p, i) => { p.seat = i + 1; }); }
@@ -247,6 +268,13 @@ export class Room {
   }
 
   act(p, input = {}) {
+    if (this.closed) throw new GameError('房間已關閉', 410);
+    if (input.type === 'close') {
+      if (p !== this.host && (this.inGame || !this.canHost(p))) {
+        throw new GameError('只有房主可以關閉房間', 403);
+      }
+      return this.close(p);
+    }
     if (input.type === 'detach' && this.inGame) return this.detach(p);
     const action = this.actionsFor(p).find(a => a.type === input.type);
     if (!action) throw new GameError('現在不能做這個動作', 409);
@@ -316,7 +344,9 @@ export class Room {
 
   // 有新東西就立刻回，否則最多等 waitMs
   async poll(p, since, waitMs, signal) {
+    if (this.closed) throw new GameError('房間已由房主關閉', 410);
     p.lastSeen = this.touched = Date.now();
+    this.allOfflineSince = null;
     if (p.rev <= since && waitMs > 0) {
       await new Promise(resolve => {
         const done = () => { clearTimeout(t); p.waiters = p.waiters.filter(w => w !== done); resolve(); };
@@ -327,6 +357,7 @@ export class Room {
       });
       if (!signal?.aborted && p.lastSeen > 0) p.lastSeen = Date.now();
     }
+    if (this.closed) throw new GameError('房間已由房主關閉', 410);
     if (!this.players.includes(p)) throw new GameError('你已不在這個房間', 401);
     return this.snapshot(p, since);
   }

@@ -5,6 +5,7 @@ import { GameError } from './games/base.js';
 export const MAX_ROOMS = 200;
 export const IDLE_MS = 2 * 60 * 60 * 1000;
 export const EMPTY_LOBBY_MS = 10 * 60 * 1000;
+export const ALL_OFFLINE_MS = 90 * 1000;
 export const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export const AGENT_GUIDE_TEMPLATE = `# 派對桌遊館 Agent 接入說明
@@ -115,20 +116,33 @@ export function createBoardgameStore({
   maxRooms = MAX_ROOMS,
   idleMs = IDLE_MS,
   emptyLobbyMs = EMPTY_LOBBY_MS,
+  allOfflineMs = ALL_OFFLINE_MS,
 } = {}) {
   const rooms = new Map();
   let timer = null;
 
   function cleanup(now = Date.now()) {
     for (const [code, r] of rooms) {
-      if (now - r.touched > (r.phase === 'lobby' ? emptyLobbyMs : idleMs) || !r.players.length) {
+      if (r.closed || !r.players.length) {
         r.dispose();
         rooms.delete(code);
+        continue;
+      }
+      const everyoneOffline = r.players.every(p => !r.online(p));
+      if (everyoneOffline) {
+        r.allOfflineSince ??= now;
+      } else {
+        r.allOfflineSince = null;
+      }
+      const expiredIdle = now - r.touched > (r.phase === 'lobby' ? emptyLobbyMs : idleMs);
+      const expiredOffline = r.allOfflineSince != null && now - r.allOfflineSince >= allOfflineMs;
+      if (expiredIdle || expiredOffline) {
+        r.close();
       }
     }
   }
 
-  function startCleanup(intervalMs = 60_000) {
+  function startCleanup(intervalMs = 30_000) {
     if (timer) return;
     timer = setInterval(() => cleanup(), intervalMs);
     timer.unref?.();
@@ -146,6 +160,7 @@ export function createBoardgameStore({
     do code = Array.from({ length: 5 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
     while (rooms.has(code));
     const room = new Room(code, settings);
+    room.onClose = () => { rooms.delete(code); };
     rooms.set(code, room);
     return room;
   }

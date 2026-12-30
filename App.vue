@@ -162,6 +162,8 @@ const sayInputEl = ref<HTMLInputElement | null>(null)
 let cursor = 0
 let pollEpoch = 0
 let pollAbort: AbortController | null = null
+let resumingPoll = false
+let retryWake: (() => void) | null = null
 let clockTimer: ReturnType<typeof setInterval> | null = null
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 let follow = true
@@ -394,19 +396,30 @@ function onLogScroll() {
 
 async function pollLoop(mine: { room: string; token: string }, epoch: number) {
   let fails = 0
+  let immediate = true
   while (pollEpoch === epoch && session.value) {
+    // 手機切到背景時暫停重試，等回到前景由 visibilitychange 立刻喚醒
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && fails > 0) {
+      await new Promise<void>(resolve => { retryWake = resolve })
+      retryWake = null
+      if (pollEpoch !== epoch) return
+      fails = 0
+      immediate = true
+    }
+
     const ac = new AbortController()
     pollAbort = ac
     const timeout = setTimeout(() => ac.abort(), 40_000)
     try {
-      const wait = state.value ? 25 : 0
+      const wait = immediate || !state.value ? 0 : 25
+      immediate = false
       const r = await api<{ cursor: number; state: GameState; events: GameEventItem[] }>(
         `/rooms/${encodeURIComponent(mine.room)}/poll?since=${cursor}&wait=${wait}`,
         { signal: ac.signal },
       )
       clearTimeout(timeout)
       if (pollEpoch !== epoch) return
-      if (fails) gameError.value = ''
+      if (fails || gameError.value) gameError.value = ''
       fails = 0
       cursor = r.cursor
       state.value = r.state
@@ -421,14 +434,42 @@ async function pollLoop(mine: { room: string; token: string }, epoch: number) {
     } catch (err: any) {
       clearTimeout(timeout)
       if (pollEpoch !== epoch) return
-      if (err?.status === 401 || err?.status === 404) {
+      if (resumingPoll) {
+        resumingPoll = false
+        fails = 0
+        immediate = true
+        continue
+      }
+      if (err?.status === 401 || err?.status === 404 || err?.status === 410) {
         forget(err.message)
         return
       }
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        fails = 1
+        continue
+      }
       fails++
       gameError.value = '連線中斷，正在重新連線…'
-      await new Promise(r => setTimeout(r, Math.min(1000 * 2 ** fails, 15_000)))
+      await new Promise<void>(resolve => {
+        const t = setTimeout(() => { retryWake = null; resolve() }, Math.min(800 * 2 ** (fails - 1), 8_000))
+        retryWake = () => { clearTimeout(t); retryWake = null; resolve() }
+      })
     }
+  }
+}
+
+/** 手機切畫面回來或網路恢復時，立即取消舊逾時／凍結連線並馬上同步最新狀態 */
+function resumeConnectionNow() {
+  if (!session.value) return
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  gameError.value = ''
+  if (retryWake) {
+    retryWake()
+    return
+  }
+  if (pollAbort) {
+    resumingPoll = true
+    pollAbort.abort()
   }
 }
 
@@ -487,6 +528,24 @@ async function onSaySubmit() {
 
 function onSayKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault()
+}
+
+async function onCloseRoomClick() {
+  if (!window.confirm('確定關閉整個房間？房內所有玩家都會被移出。')) return
+  const currentRoom = session.value?.room
+  pollEpoch++
+  pollAbort?.abort()
+  await act({ type: 'close' })
+  if (typeof localStorage !== 'undefined' && currentRoom) {
+    localStorage.removeItem(storeKey(currentRoom))
+    if (localStorage.getItem('boardgame:lastRoom') === currentRoom) {
+      localStorage.removeItem('boardgame:lastRoom')
+    }
+  }
+  myActiveRoom.value = null
+  updateBrowserUrl(null)
+  roomCodeInput.value = ''
+  showHome('已關閉房間')
 }
 
 async function onLeaveClick() {
@@ -597,6 +656,9 @@ const visibleActions = computed(() => {
 
 onMounted(async () => {
   clockTimer = setInterval(tickClock, 500)
+  document.addEventListener('visibilitychange', resumeConnectionNow)
+  window.addEventListener('pageshow', resumeConnectionNow)
+  window.addEventListener('online', resumeConnectionNow)
   // 大廳停留時每 5 秒刷新一次房間座位狀態（方便看到剛離線可接手的座位）
   seatsTimer = setInterval(() => {
     if (!session.value && /^[A-Z0-9]{5}$/.test(cleanCode.value)) void fetchRoomSeats(cleanCode.value)
@@ -664,7 +726,13 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   pollEpoch++
+  retryWake?.()
   pollAbort?.abort()
+  if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', resumeConnectionNow)
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('pageshow', resumeConnectionNow)
+    window.removeEventListener('online', resumeConnectionNow)
+  }
   if (clockTimer) clearInterval(clockTimer)
   if (seatsTimer) clearInterval(seatsTimer)
   if (copyTimer) clearTimeout(copyTimer)
@@ -742,6 +810,7 @@ onBeforeUnmount(() => {
           </span>
           <span class="spacer" />
           <button type="button" class="link" @click="openRules">規則</button>
+          <button v-if="state?.you.isHost" type="button" class="link danger-link" @click="onCloseRoomClick">關閉房間</button>
           <button type="button" class="link" @click="onLeaveClick">離開</button>
         </div>
 
@@ -1050,6 +1119,7 @@ onBeforeUnmount(() => {
   text-underline-offset: 3px;
   padding: .3rem .5rem;
 }
+.bg-root button.danger-link { color: var(--red); }
 .error { color: var(--red); margin: 0; }
 
 .bg-home {

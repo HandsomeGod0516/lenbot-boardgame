@@ -89,12 +89,28 @@ function forget(message) {
   showHome(message);
 }
 
+let pollAbort = null;
+let pollResuming = false;
+let retryWake = null;
 async function loop(mine) {
   let fails = 0;
+  let immediate = true;
   while (session === mine) {
+    if (document.visibilityState === 'hidden' && fails > 0) {
+      await new Promise(r => { retryWake = r; });
+      retryWake = null;
+      if (session !== mine) return;
+      fails = 0;
+      immediate = true;
+    }
+    const ac = new AbortController();
+    pollAbort = ac;
+    const t = setTimeout(() => ac.abort(), 40_000);
     try {
-      // 第一次不等待，之後長輪詢
-      const r = await api(`/api/rooms/${mine.room}/poll?since=${cursor}&wait=${state ? 25 : 0}`, { signal: AbortSignal.timeout(40_000) });
+      const wait = immediate || !state ? 0 : 25;
+      immediate = false;
+      const r = await api(`/api/rooms/${mine.room}/poll?since=${cursor}&wait=${wait}`, { signal: ac.signal });
+      clearTimeout(t);
       if (session !== mine) return;
       if (fails) showError('');
       fails = 0;
@@ -104,14 +120,29 @@ async function loop(mine) {
       appendEvents(r.events);
       render();
     } catch (err) {
+      clearTimeout(t);
       if (session !== mine) return;
-      if (err.status === 401 || err.status === 404) return forget(err.message);
+      if (pollResuming) { pollResuming = false; fails = 0; immediate = true; continue; }
+      if (err.status === 401 || err.status === 404 || err.status === 410) return forget(err.message);
+      if (document.visibilityState === 'hidden') { fails = 1; continue; }
       fails++;
       showError('連線中斷，正在重新連線…');
-      await new Promise(r => setTimeout(r, Math.min(1000 * 2 ** fails, 15_000)));
+      await new Promise(r => {
+        const w = setTimeout(() => { retryWake = null; r(); }, Math.min(800 * 2 ** (fails - 1), 8_000));
+        retryWake = () => { clearTimeout(w); retryWake = null; r(); };
+      });
     }
   }
 }
+const resumeStandalone = () => {
+  if (!session || document.visibilityState === 'hidden') return;
+  showError('');
+  if (retryWake) return retryWake();
+  if (pollAbort) { pollResuming = true; pollAbort.abort(); }
+};
+document.addEventListener('visibilitychange', resumeStandalone);
+window.addEventListener('pageshow', resumeStandalone);
+window.addEventListener('online', resumeStandalone);
 
 // ---------- 動作 ----------
 const showError = t => { $('gameError').textContent = t; };

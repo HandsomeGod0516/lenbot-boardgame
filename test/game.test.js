@@ -267,3 +267,34 @@ test('會員帳號身分綁定與離線座位接手（保留手牌與回合）',
   assert.equal(r.players.includes(spec), false);
   store.deleteRoom(r.code);
 });
+
+test('關閉房間機制：房主關閉、全員離場與全員離線逾時自動關閉', () => {
+  const store = createBoardgameStore({ allOfflineMs: 1000 });
+  const r1 = store.createRoom();
+  const host = r1.join('房主');
+  const guest = r1.join('玩家');
+  assert.throws(() => r1.act(guest, { type: 'close' }), /只有房主/);
+  r1.act(host, { type: 'close' });
+  assert.equal(r1.closed, true);
+  assert.equal(store.rooms.has(r1.code), false);
+
+  // 最後一人離開 → 房間立即關閉
+  const r2 = store.createRoom();
+  const solo = r2.join('獨行俠');
+  r2.act(solo, { type: 'leave' });
+  assert.equal(r2.closed, true);
+  assert.equal(store.rooms.has(r2.code), false);
+
+  // 所有人離線超過 allOfflineMs → 自動關閉
+  const r3 = store.createRoom();
+  const a = r3.join('A');
+  const b = r3.join('B');
+  a.lastSeen = 0;
+  b.lastSeen = 0;
+  const t0 = Date.now();
+  store.cleanup(t0);
+  assert.equal(store.rooms.has(r3.code), true);
+  store.cleanup(t0 + 1001);
+  assert.equal(r3.closed, true);
+  assert.equal(store.rooms.has(r3.code), false);
+});
