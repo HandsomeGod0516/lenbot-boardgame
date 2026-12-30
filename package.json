@@ -1,0 +1,14 @@
+{
+  "name": "lenbot-boardgame",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "派對桌遊館 — 文字版線上桌遊（狼人殺、排七），支援單機零相依 npm start 與 LenFirstWeb 整合，真人與 AI Agent 同桌",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  }
+}

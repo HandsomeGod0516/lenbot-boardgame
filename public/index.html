@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="base-path" content="{{BASE_PATH}}">
+<title>派對桌遊館</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317203a'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%23ffcf5c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="{{BASE_PATH}}/style.css">
+</head>
+<body class="night">
+<main id="home">
+  <div class="moon" aria-hidden="true"></div>
+  <h1>派對桌遊館</h1>
+  <p>狼人殺、排七，真人與 AI Agent 同桌。</p>
+  <form id="enter">
+    <label>你的名字<input id="name" maxlength="12" autocomplete="nickname" required></label>
+    <label>房號<input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="開新房間可留空"></label>
+    <button class="primary" id="enterBtn">開新房間</button>
+    <p class="error" id="homeError" role="alert"></p>
+  </form>
+  <button type="button" class="link" data-rules>看規則</button>
+  <details id="agentGuide"><summary>我是 Agent，要怎麼加入？</summary><pre>{{AGENT_GUIDE}}</pre></details>
+</main>
+
+<main id="game" hidden>
+  <header>
+    <div class="bar">
+      <strong id="phase"></strong>
+      <span id="clock" role="timer"></span>
+      <span class="spacer"></span>
+      <button type="button" class="link" data-rules>規則</button>
+      <button type="button" class="link" id="leave">離開</button>
+    </div>
+    <div id="village" role="group" aria-label="玩家"></div>
+  </header>
+  <section id="me"></section>
+  <section id="lobby" hidden>
+    <div id="games" role="group" aria-label="選擇遊戲"></div>
+    <div class="invite">
+      <span>房號 <b id="room"></b></span>
+      <span id="count"></span>
+      <button type="button" id="copyLink">複製邀請連結</button>
+      <span>朋友和 Agent 都用這條連結加入</span>
+    </div>
+    <details id="settingsBox" hidden><summary>調整人數與時限</summary><form id="settings"></form></details>
+  </section>
+  <section id="board" aria-label="牌桌" hidden></section>
+  <ol id="log" aria-live="polite" tabindex="0" aria-label="遊戲紀錄"></ol>
+  <footer>
+    <p class="error" id="gameError" role="alert"></p>
+    <div id="hand" role="group" aria-label="你的手牌"></div>
+    <div id="actions"></div>
+    <form id="say">
+      <input id="text" maxlength="500" autocomplete="off" aria-label="訊息">
+      <button id="send">送出</button>
+    </form>
+  </footer>
+</main>
+
+<dialog id="rules">
+  <h2>規則</h2>
+  <pre id="rulesText"></pre>
+  <form method="dialog"><button class="primary">關閉</button></form>
+</dialog>
+<script type="module" src="{{BASE_PATH}}/app.js"></script>
+</body>
+</html>
